@@ -6,6 +6,14 @@
 #   - Next SpaceX launch
 
 set -euo pipefail
+NASA_API_KEY="${NASA_API_KEY:-DEMO_KEY}"
+LOG_FILE="${HOME}/.space-dashboard.log"
+
+log_event() {
+  local msg="$1"
+  printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$msg" >> "$LOG_FILE"
+}
+
 
 NASA_API_KEY="${NASA_API_KEY:-DEMO_KEY}"   # you can export your own key later
 
@@ -61,6 +69,9 @@ apod_today() {
   echo
   echo "Summary:"
   echo "$explanation" | fold -s -w 80
+
+log_event "[apod] fetched APOD"
+
 }
 
 iss_position() {
@@ -88,6 +99,7 @@ iss_position() {
 
   # If no distance mode requested, we're done
   if [[ "$mode" != "--distance" ]]; then
+	    log_event "[iss] fetched ISS position lat=$lat lon=$lon"	
     return 0
   fi
 
@@ -136,7 +148,7 @@ PY
 
   echo
   echo "Approximate distance from (${user_lat}, ${user_lon}) to ISS: ${distance} km"
-
+  log_event "[iss] position lat=$lat lon=$lon, distance_from_user=${distance}km"
 }
 
 spacex_next() {
@@ -155,6 +167,8 @@ spacex_next() {
   echo
   echo "Details:"
   echo "$details" | fold -s -w 80
+  log_event "[spacex] next launch '$name' at $date_utc"
+
 }
 
 usage() {
@@ -168,7 +182,7 @@ Usage:
   $0 help       		 # show this help
 
 Env:
-  NASA_API_KEY   set your NASA API key (optional, DEMO_KEY used by default)
+  	NASA_API_KEY   set your NASA API key (optional, DEMO_KEY used by default)
 EOF
 }
 	
