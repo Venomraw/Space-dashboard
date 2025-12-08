@@ -64,10 +64,18 @@ apod_today() {
 }
 
 iss_position() {
+  # optional args: --distance lat,lon
+  local mode="${1:-}"
+  local coord="${2:-}"
+
   print_header "Current ISS Position"
   local url="http://api.open-notify.org/iss-now.json"
   local json
-  json="$(curl -sS "$url")"
+
+  if ! json="$(curl -fsS "$url")"; then
+    echo "Error: failed to fetch ISS position." >&2
+    return 1
+  fi
 
   local ts lat lon
   ts="$(jq -r '.timestamp' <<< "$json")"
@@ -77,6 +85,58 @@ iss_position() {
   echo "Timestamp: $ts"
   echo "Latitude : $lat"
   echo "Longitude: $lon"
+
+  # If no distance mode requested, we're done
+  if [[ "$mode" != "--distance" ]]; then
+    return 0
+  fi
+
+  # We expect coord as "lat,lon"
+  if [[ -z "$coord" ]]; then
+    echo "Error: --distance requires lat,lon (e.g. 39.76,-84.19)" >&2
+    return 1
+  fi
+
+  local user_lat user_lon
+  IFS=',' read -r user_lat user_lon <<< "$coord"
+
+  if [[ -z "$user_lat" || -z "$user_lon" ]]; then
+    echo "Error: could not parse coordinates. Use format lat,lon (e.g. 39.76,-84.19)." >&2
+    return 1
+  fi
+
+  # We need python3 for Haversine distance
+  require_cmd python3
+
+  # Compute great-circle distance using Haversine formula (in km)
+  local distance
+  distance="$(
+    ISS_LAT="$lat" ISS_LON="$lon" USER_LAT="$user_lat" USER_LON="$user_lon" \
+    python3 - << 'PY'
+import math, os
+
+iss_lat = float(os.environ["ISS_LAT"])
+iss_lon = float(os.environ["ISS_LON"])
+user_lat = float(os.environ["USER_LAT"])
+user_lon = float(os.environ["USER_LON"])
+
+R = 6371.0  # Earth radius in km
+
+phi1 = math.radians(user_lat)
+phi2 = math.radians(iss_lat)
+dphi = math.radians(iss_lat - user_lat)
+dlambda = math.radians(iss_lon - user_lon)
+
+a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+d = R * c
+print(f"{d:.1f}")
+PY
+  )"
+
+  echo
+  echo "Approximate distance from (${user_lat}, ${user_lon}) to ISS: ${distance} km"
+
 }
 
 spacex_next() {
@@ -102,16 +162,16 @@ usage() {
 space-dashboard.sh - small CLI for space data
 
 Usage:
-  $0 apod        # NASA Astronomy Picture of the Day
-  $0 iss         # current ISS position
-  $0 spacex      # next SpaceX launch
-  $0 help        # show this help
+  $0 apod       		 # NASA Astronomy Picture of the Day
+  $0 iss [--distance lat,lon]    # current ISS position (optionally distance from lat,lon)
+  $0 spacex     		 # next SpaceX launch
+  $0 help       		 # show this help
 
 Env:
   NASA_API_KEY   set your NASA API key (optional, DEMO_KEY used by default)
 EOF
 }
-
+	
 # ---------- main ----------
 
 main() {
@@ -122,7 +182,7 @@ main() {
 
   case "$cmd" in
     apod)   apod_today ;;
-    iss)    iss_position ;;
+    iss)    iss_position "${2:-}" "${3:-}" ;;
     spacex) spacex_next ;;
     help|--help|-h) usage ;;
     *)
